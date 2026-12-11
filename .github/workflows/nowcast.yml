@@ -1,0 +1,76 @@
+# Every 5 minutes: read the newest CWA radar frame, run the nowcast, publish index.html + nowcast.json to GitHub Pages.
+# Settings -> Pages -> Source must be "GitHub Actions".
+name: nowcast
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+    - cron: "17 3 1 * *"      # monthly keepalive: GitHub turns off schedules after 60 days without commits
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  nowcast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.nc.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet numpy pillow
+      - id: nc
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          mkdir -p site
+          if [ "$EVENT" = "schedule" ]; then
+            # skip the deploy when the live page already has the newest radar frame
+            python nowcast.py --out site/nowcast.json --prev-url "https://${OWNER,,}.github.io/${REPO}/nowcast.json"
+          else
+            python nowcast.py --out site/nowcast.json
+          fi
+          cp index.html site/
+      - if: steps.nc.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: nowcast
+    if: needs.nowcast.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  keepalive:
+    if: github.event_name == 'schedule' && github.event.schedule == '17 3 1 * *'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --allow-empty -m "keepalive: keep the 5-minute schedule on"
+          git push
