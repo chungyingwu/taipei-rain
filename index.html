@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>台北降雨速查</title>
+<meta name="description" content="台北市、新北市各區接下來 1–2 小時會不會下雨：每次打開即時抓取雷達回波動畫與逐時降雨機率。">
+<meta name="theme-color" content="#1d5fd0">
+<style>
+/* VOICE everyday utility, calm, read in two seconds on a phone
+   IDEA a weather-station signal board: the answer is a coloured flag, the radar scope sits beneath it
+   PICTURE the CWA radar loop zoomed on northern Taiwan, Da'an marked with 20 km and 50 km range rings
+   COLOUR the answer colour fills the top band (rain blue, maybe amber, dry green); white ground, deep ink
+   TYPE system CJK sans (PingFang TC / Noto Sans TC), heavy tabular numerals
+   LAYOUT phone: band with two answer tiles, radar square, 8-hour strip, notes; desktop: band, then radar left and hours right */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b141b);--ink:light-dark(#0f1c25,#e7eef3);--mute:light-dark(#51606b,#9fb0bc);--line:light-dark(#dfe5ea,#22313c);--card:light-dark(#f4f7f9,#111d26);--rain:#1d5fd0;--maybe:#f0b400;--dry:#17924a;--load:#53646f}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,4vw,40px) max(4vw,16px,env(safe-area-inset-right,0px)) clamp(18px,4vw,40px) max(4vw,16px,env(safe-area-inset-left,0px))}
+.wrap{max-width:1100px;margin:0 auto}
+.hero{background:var(--load);color:#fff;padding-top:max(18px,env(safe-area-inset-top,0px));transition:background .4s}
+.hero[data-v=rain]{background:var(--rain)}
+.hero[data-v=maybe]{background:var(--maybe);color:#1b1500}
+.hero[data-v=dry]{background:var(--dry)}
+.top{margin-bottom:14px}
+h1{font-size:clamp(26px,6vw,40px);line-height:1.1;letter-spacing:-.01em;margin:0 0 10px}
+.pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+select{font:inherit;font-size:17px;font-weight:700;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.55);background:rgba(255,255,255,.18);color:inherit;max-width:100%}
+.hero[data-v=maybe] select{border-color:rgba(0,0,0,.25);background:rgba(255,255,255,.4)}
+select option,select optgroup{color:#0f1c25;background:#fff}
+select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.now{margin:0;font-size:15px;opacity:.9}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tile{background:rgba(255,255,255,.14);border-radius:14px;padding:14px 16px 12px;border:1px solid rgba(255,255,255,.25)}
+.hero[data-v=maybe] .tile{background:rgba(255,255,255,.35);border-color:rgba(0,0,0,.12)}
+.tile h2{font-size:17px;margin:0;line-height:1.2}
+.rng{margin:0;font-size:13px;opacity:.85;white-space:nowrap}
+.pct{margin:6px 0 2px;font-size:clamp(44px,13vw,68px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.pct small{font-size:.4em;font-weight:700;margin-left:2px}
+.say{margin:0;font-size:19px;font-weight:700;line-height:1.3;display:flex;align-items:center;gap:8px}
+.say::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--c,#fff);box-shadow:0 0 0 2px rgba(255,255,255,.85);flex:none}
+.tile[data-v=rain]{--c:var(--rain)}.tile[data-v=maybe]{--c:var(--maybe)}.tile[data-v=dry]{--c:var(--dry)}
+.mm{margin:4px 0 0;font-size:14px;opacity:.9}
+.src{margin:6px 0 0;font-size:13px;opacity:.85}
+.next60{margin-top:12px}
+.n60t{margin:0 0 6px;font-size:14px;font-weight:700}
+.segs{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:3px}
+.seg{text-align:center;font-size:12px;font-weight:700;white-space:nowrap}
+.seg:nth-child(7){margin-right:5px}
+.seg b{display:block;height:26px;border-radius:6px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.5);margin-bottom:3px}
+.hero[data-v=maybe] .seg b{background:rgba(255,255,255,.3);border-color:rgba(0,0,0,.25)}
+.seg b.m{background:#cfe1ff}.seg b.r{background:#0b3a8f;border-color:#fff}
+.seglg{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 0;font-size:13px}
+.seglg i{display:inline-block;width:14px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:5px;border:1px solid rgba(255,255,255,.6);background:rgba(255,255,255,.06)}
+.seglg i.m{background:#cfe1ff}.seglg i.r{background:#0b3a8f;border-color:#fff}
+.hero[data-v=maybe] .seglg i{border-color:rgba(0,0,0,.3)}
+.seg.later b{border-style:dashed}.seg.later b.m,.seg.later b.r{opacity:.75}
+.mv{margin:10px 0 0;font-size:15px;font-weight:700}
+.grid{display:grid;gap:24px}
+@media(min-width:900px){.grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}}
+.radar{position:relative;aspect-ratio:1;overflow:hidden;border-radius:14px;background:#fff;border:1px solid var(--line)}
+.map{position:absolute;width:277.78%;left:var(--l,-114.17%);top:var(--t,-18.33%);aspect-ratio:1;transition:width .5s,left .5s,top .5s}
+.radar.whole .map{width:100%;left:0;top:0}
+.map img,.map svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.map svg text{font:700 15px sans-serif;fill:#0f1c25;paint-order:stroke;stroke:#fff;stroke-width:4px}
+.ring{fill:none;stroke:#0f1c25;stroke-width:1.5;stroke-dasharray:5 4;vector-effect:non-scaling-stroke}
+.dot{fill:#e0245e;stroke:#fff;stroke-width:3;vector-effect:non-scaling-stroke}
+.radar .w{display:none}.radar.whole .w{display:inline}.radar.whole .n{display:none}
+.stamp{position:absolute;left:10px;top:10px;background:rgba(15,28,37,.82);color:#fff;font-size:14px;font-weight:700;padding:4px 10px;border-radius:8px;font-variant-numeric:tabular-nums}
+.ctl{display:flex;gap:10px;align-items:center;margin-top:10px}
+button{font:inherit;font-size:16px;font-weight:700;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
+button:focus-visible,input:focus-visible{outline:3px solid var(--rain);outline-offset:2px}
+input[type=range]{flex:1;height:44px;accent-color:var(--rain)}
+.legend{list-style:none;display:flex;flex-wrap:wrap;gap:6px 14px;padding:0;margin:10px 0 0;font-size:14px;color:var(--mute)}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:5px}
+.hint,.note{font-size:15px;color:var(--mute);margin:10px 0 0}
+.side h2{font-size:20px;margin:0 0 10px}
+.hours{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;text-align:center;font-variant-numeric:tabular-nums}
+.h{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:13px}
+.hp{font-weight:700;font-size:14px}
+.bar{position:relative;width:100%;max-width:34px;height:96px;background:var(--card);border-radius:6px;overflow:hidden}
+.bar i{position:absolute;left:0;right:0;bottom:0;background:var(--dry);border-radius:6px 6px 0 0}
+.bar i.rain{background:var(--rain)}.bar i.maybe{background:var(--maybe)}
+.hh{font-weight:700}.hm{color:var(--mute)}
+.cap{font-size:13px;color:var(--mute);margin:6px 0 0}
+.links{margin:16px 0 0;display:flex;flex-direction:column;gap:6px}
+a{color:var(--rain)}
+@media(prefers-color-scheme:dark){a{color:#7fb0ff}}
+.upd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0 0;font-size:14px;color:var(--mute)}
+.err{color:#c62828;font-weight:700}
+footer{font-size:13px;color:var(--mute);border-top:1px solid var(--line)}
+footer p{margin:0 0 4px}
+@media(prefers-reduced-motion:reduce){.map,.hero{transition:none}}
+</style>
+</head>
+<body>
+<header class="band hero" id="hero" data-v="load">
+  <div class="wrap">
+    <div class="top"><h1 id="title">大安區會不會下雨</h1>
+      <div class="pick"><select id="area" aria-label="選擇地區"></select><p class="now" id="now">讀取中…</p></div></div>
+    <div class="tiles">
+      <section class="tile" id="t1"><h2>1 小時內</h2><p class="rng" id="r1">&nbsp;</p><p class="pct"><span id="p1">--</span><small>%</small></p><p class="say" id="s1">讀取預報中</p><p class="mm" id="m1">&nbsp;</p><p class="src" id="src1">&nbsp;</p></section>
+      <section class="tile" id="t2"><h2>1–2 小時後</h2><p class="rng" id="r2">&nbsp;</p><p class="pct"><span id="p2">--</span><small>%</small></p><p class="say" id="s2">讀取預報中</p><p class="mm" id="m2">&nbsp;</p><p class="src" id="src2">&nbsp;</p></section>
+    </div>
+    <div class="next60" id="n60" hidden>
+      <p class="n60t">雷達推算：雨區什麼時候會蓋到這裡（每格 10 分鐘，虛線格比較不準）</p>
+      <div class="segs" id="segs"></div>
+      <p class="seglg"><span><i class="r"></i>雨區會蓋到</span><span><i class="m"></i>可能擦過</span><span><i></i>沒有雨</span></p>
+    </div>
+  </div>
+</header>
+<main class="band">
+  <div class="wrap grid">
+    <section>
+      <div class="radar" id="radar">
+        <div class="map">
+          <img id="frame" alt="中央氣象署雷達合成回波圖">
+          <svg viewBox="0 0 1000 1000" aria-hidden="true">
+            <g id="mk" transform="translate(591 246)">
+              <g class="n"><ellipse class="ring" rx="33" ry="30"/><ellipse class="ring" rx="83" ry="75"/>
+                <text y="-34" text-anchor="middle" font-size="11">20 km</text><text y="-79" text-anchor="middle" font-size="11">50 km</text>
+                <circle class="dot" r="5"/></g>
+              <g class="w"><ellipse class="ring" rx="83" ry="75"/><circle class="dot" r="12"/></g>
+            </g>
+          </svg>
+        </div>
+        <span class="stamp" id="stamp">雷達讀取中…</span>
+      </div>
+      <div class="ctl"><button id="play" type="button">暫停</button><input id="scrub" type="range" min="0" max="0" value="0" aria-label="雷達時間"><button id="view" type="button">看全台</button></div>
+      <ul class="legend"><li><i style="background:#22c55e"></i>綠：小雨</li><li><i style="background:#f5d90a"></i>黃：中雨</li><li><i style="background:#ef4444"></i>紅：大雨</li><li><i style="background:#c026d3"></i>紫：很強</li></ul>
+      <p class="mv" id="mv"></p>
+      <p class="hint">紅點是你選的地區，虛線圈是 20 和 50 公里。播放動畫看雨區往哪裡移動：雨區常見移動速度約每小時 20–40 公里，進到 20 公里圈內又正朝這裡來，通常 1 小時內就會下。</p>
+    </section>
+    <section class="side">
+      <h2>接下來 8 小時</h2>
+      <div class="hours" id="hours"></div>
+      <p class="cap">上面是降雨機率，下面是預估雨量（mm）。</p>
+      <p class="note">「1 小時內」和「1–2 小時後」的機率是雷達推算和數值預報模式合起來算的。雷達推算：每 10 分鐘抓氣象署雷達，量出雨區移動的方向和速度，往前推，看雨區會不會蓋到這一區（推得越遠，圓圈範圍越大，代表越不確定）。第一小時雷達佔 85%、模式佔 15%；第二小時雷達佔 70%、模式佔 30%。這個比重是用 12/9–12/11 的雷達資料回測選的：只看模式時，它幾乎每小時都說會下雨，真的下雨的只有四成多。雷達看不到「還沒長出來」的新雨區，午後雷陣雨要特別小心。下面 8 小時只用模式，數字是「這一小時下超過 0.1 mm 雨」的機率。</p>
+      <p class="links"><a id="town" href="https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6300300">氣象署大安區鄉鎮預報</a><a href="https://www.cwa.gov.tw/V8/C/W/OBS_Radar.html">氣象署雷達回波原圖</a></p>
+      <p class="upd"><button id="reload" type="button">重新整理</button><span id="upd">每 5 分鐘自動更新</span></p>
+    </section>
+  </div>
+</main>
+<footer class="band">
+  <div class="wrap">
+    <p>雷達回波圖：交通部中央氣象署（政府資料開放授權條款）。逐時預報：<a href="https://open-meteo.com/">Open-Meteo.com</a>（CC BY 4.0）。</p>
+    <p>本頁不是氣象署官方網站，資料僅供參考；遇到警特報請以中央氣象署發布為準。</p>
+  </div>
+</footer>
+<script>
+{
+  const STEP = 600e3, HOUR = 3600e3;
+  const $ = id => document.getElementById(id);
+  const AREAS = [
+    ['台北市', [['daan', '大安區', 25.026, 121.543, 6300300], ['xinyi', '信義區', 25.033, 121.565, 6300200], ['songshan', '松山區', 25.050, 121.577, 6300100],
+      ['zhongshan', '中山區', 25.064, 121.533, 6300400], ['zhongzheng', '中正區', 25.032, 121.518, 6300500], ['datong', '大同區', 25.063, 121.513, 6300600],
+      ['wanhua', '萬華區', 25.028, 121.498, 6300700], ['wenshan', '文山區', 24.989, 121.570, 6300800], ['nangang', '南港區', 25.055, 121.607, 6300900],
+      ['neihu', '內湖區', 25.083, 121.589, 6301000], ['shilin', '士林區', 25.093, 121.520, 6301100], ['beitou', '北投區', 25.132, 121.499, 6301200]]],
+    ['新北市', [['banqiao', '板橋區', 25.012, 121.463, 6500100], ['sanchong', '三重區', 25.062, 121.487, 6500200], ['zhonghe', '中和區', 24.999, 121.499, 6500300],
+      ['yonghe', '永和區', 25.008, 121.515, 6500400], ['xinzhuang', '新莊區', 25.036, 121.450, 6500500], ['xindian', '新店區', 24.968, 121.542, 6500600],
+      ['shulin', '樹林區', 24.991, 121.421, 6500700], ['tamsui', '淡水區', 25.170, 121.441, 6501000], ['xizhi', '汐止區', 25.063, 121.661, 6501100],
+      ['tucheng', '土城區', 24.972, 121.444, 6501300], ['luzhou', '蘆洲區', 25.085, 121.473, 6501400], ['linkou', '林口區', 25.078, 121.392, 6501700]]]
+  ];
+  const BY = {};
+  for (const [city, list] of AREAS) for (const [id, name, lat, lon, tid] of list) BY[id] = { id, name, full: city + name, lat, lon, tid };
+  $('area').innerHTML = AREAS.map(([city, list]) => '<optgroup label="' + city + '">' + list.map(a => '<option value="' + a[0] + '">' + a[1] + '</option>').join('') + '</optgroup>').join('') +
+    '<option value="here">我目前的位置</option>';
+  let cur = BY.daan, gen = 0, MODEL = null, NC = null;
+
+  const pad = n => String(n).padStart(2, '0');
+  const tw = ms => new Date(ms + 8 * HOUR);
+  const hm = ms => { const d = tw(ms); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
+  const frameUrl = ms => { const d = tw(ms); return 'https://www.cwa.gov.tw/Data/radar/CV1_TW_1000_' + d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + '.png'; };
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // model (Open-Meteo): probability of > 0.1 mm in the hour
+  const verdict = (p, mm) => p >= 70 || mm >= 0.5 ? ['rain', '會下雨'] : p >= 40 || mm >= 0.1 ? ['maybe', '可能下雨'] : ['dry', '應該不會下'];
+  const amount = (p, mm) => mm >= 5 ? '雨勢明顯，約 ' + mm.toFixed(1) + ' mm' : mm >= 1 ? '小到中雨，約 ' + mm.toFixed(1) + ' mm' : mm >= 0.1 ? '雨量小，約 ' + mm.toFixed(1) + ' mm' : p >= 40 ? '雨量很小，多半是毛毛雨' : '預估沒有雨量';
+  // radar + model, blended: the number is a probability, so plain thresholds
+  const pverdict = p => p >= 50 ? ['rain', '會下雨'] : p >= 20 ? ['maybe', '可能下雨'] : ['dry', '應該不會下'];
+  const rate = mmh => mmh >= 40 ? '大雨' : mmh >= 10 ? '雨勢強' : mmh >= 2 ? '中雨' : '小雨';
+  const toMmh = d => (10 ** (d / 10) / 200) ** (1 / 1.6);
+
+  function windowOf(slots, a, b) {
+    let mm = 0, p = null;
+    for (const s of slots) {
+      const o = Math.min(b, s.end) - Math.max(a, s.start);
+      if (o <= 0) continue;
+      mm += s.mm * o / HOUR;
+      if (o >= STEP && s.p != null) p = Math.max(p ?? 0, s.p);
+    }
+    return { mm, p: p ?? 0 };
+  }
+
+  function tile(n, k, word, pct, detail, src, a, b) {
+    $('t' + n).dataset.v = k;
+    $('p' + n).textContent = pct == null ? '--' : Math.round(pct);
+    $('s' + n).textContent = word;
+    $('m' + n).textContent = detail;
+    $('src' + n).textContent = src;
+    $('r' + n).textContent = hm(a) + '–' + hm(b);
+  }
+
+  // Radar nowcast (nowcast.json): coverage of a circle around the area, per lead time after the radar frame.
+  // Same rules as window_p() in nowcast.py.
+  function covAt(r, m) {
+    const c = r.cov, i = m / 10, j = Math.floor(i);
+    if (j + 1 >= c.length) return j < c.length ? c[c.length - 1] : null;
+    const x = c[j], y = c[j + 1];
+    if (x == null || y == null) return y == null ? x : y;
+    return x + (y - x) * (i - j);
+  }
+  function rwin(r, age, a, b) {
+    const lo = age + a, hi = age + b, v = [covAt(r, lo), covAt(r, hi)];
+    let d = null;
+    NC.leads.forEach((L, i) => {
+      if (L >= lo && L <= hi) v.push(r.cov[i]);
+      if (L >= lo - 5 && L <= hi + 5 && r.cov[i] >= 0.2 && r.dbz[i] != null) d = Math.max(d ?? 0, r.dbz[i]);
+    });
+    const ok = v.filter(x => x != null);
+    return ok.length ? { p: Math.max(...ok), mmh: d == null ? 0 : toMmh(d) } : null;
+  }
+  // 13 cells of 10 minutes from now (0 = now ±5 min): highest coverage in each; text and strip both use these
+  function cells(r, age) {
+    const out = [];
+    for (let mm = 0; mm <= 120; mm += 10) { const w = rwin(r, age, Math.max(-age, mm - 5), mm + 5); out.push(w ? w.p : null); }
+    return out;
+  }
+  const rstart = c => { const i = c.findIndex(x => x != null && x >= 0.5); return i < 0 ? null : i * 10; };   // 0 = raining now
+  const rstop = c => { const i = c.findIndex((x, j) => j > 0 && x != null && x < 0.2); return i < 0 ? null : i * 10; };
+  function radarFor(a) {
+    if (!NC || !NC.areas || !NC.leads || Date.now() - NC.radar_ms > 40 * 60e3) return null;
+    let id = a.id;
+    if (id === 'here') {
+      let bd = 6; id = null;
+      for (const b of Object.values(BY)) { const d = Math.hypot((b.lat - a.lat) * 111, (b.lon - a.lon) * 101); if (d < bd) { bd = d; id = b.id; } }
+    }
+    const r = id && NC.areas[id];
+    return r && r.cov ? r : null;
+  }
+  const mix = (rad, mod, w) => rad == null ? mod : mod == null ? rad : w * rad + (1 - w) * mod;
+
+  function render() {
+    const now = Date.now(), m = MODEL && MODEL.id === cur.id ? MODEL : null, r = radarFor(cur);
+    const age = r ? Math.max(0, (now - NC.radar_ms) / 60e3) : 0, B = (NC && NC.blend) || { h1: 0.85, h2: 0.7 };
+    const R1 = r && rwin(r, age, 0, 60), R2 = r && rwin(r, age, 60, 120), M1 = m && m.w1.p / 100, M2 = m && m.w2.p / 100, C = r ? cells(r, age) : [];
+    const src = (R, M) => M == null ? '雷達推算（模式預報讀取中）' : '雷達 ' + Math.round(100 * R.p) + '%・模式 ' + Math.round(100 * M) + '%，合併計算';
+    let k1 = 'load';
+    if (R1) {
+      const p = Math.round(100 * mix(R1.p, M1, B.h1)), [k, word] = pverdict(p), st = rstart(C);
+      const near = r.near ? '雷達：最近的雨區在' + r.near.dir + '方約 ' + r.near.km + ' 公里' : '雷達：60 公里內沒有雨區';
+      let d = near;
+      if (st === 0) { const sp = rstop(C); d = '這附近正在下' + rate(R1.mmh) + (sp != null && sp <= 60 ? '，約 ' + sp + ' 分鐘後可能停' : ''); }
+      else if (st != null && st <= 60) d = '雨區約 ' + st + ' 分鐘後到，' + rate(R1.mmh);
+      tile(1, k, word, p, d, src(R1, M1), now, now + HOUR);
+      k1 = k;
+    } else if (m) {
+      const [k, word] = verdict(m.w1.p, m.w1.mm);
+      tile(1, k, word, m.w1.p, amount(m.w1.p, m.w1.mm), '模式預報' + (NC ? '（雷達推算暫時沒有資料）' : ''), now, now + HOUR);
+      k1 = k;
+    }
+    if (R2) {
+      const p = Math.round(100 * mix(R2.p, M2, B.h2)), [k, word] = pverdict(p), st = rstart(C);
+      const d = st != null && st > 60 ? '雷達看雨區約 ' + st + ' 分鐘後到' : R2.p >= 0.5 ? '雷達看雨區還會在附近' :
+        R1 && R1.p >= 0.5 ? '雷達看雨區會移開' : m ? amount(m.w2.p, m.w2.mm) : '雷達附近沒有雨區';
+      tile(2, k, word, p, d, src(R2, M2), now + HOUR, now + 2 * HOUR);
+    } else if (m) {
+      const [k, word] = verdict(m.w2.p, m.w2.mm);
+      tile(2, k, word, m.w2.p, amount(m.w2.p, m.w2.mm), '模式預報', now + HOUR, now + 2 * HOUR);
+    }
+    $('hero').dataset.v = k1;
+    document.querySelector('meta[name=theme-color]').content = getComputedStyle($('hero')).backgroundColor;
+    if (r) {
+      const lab = { 0: '現在', 30: '30', 60: '1小時', 90: '90', 120: '2小時' };
+      let h = '';
+      C.forEach((c, i) => {
+        h += '<div class="seg' + (i > 6 ? ' later' : '') + '"><b class="' + (c == null ? '' : c >= 0.5 ? 'r' : c >= 0.2 ? 'm' : '') + '"></b>' + (lab[i * 10] || '&nbsp;') + '</div>';
+      });
+      $('segs').innerHTML = h;
+    }
+    $('n60').hidden = !r;
+    const mv = NC && NC.motion;
+    $('mv').textContent = !NC ? '' : mv && mv.toward ? '雨區正往' + mv.toward + '移動，每小時約 ' + mv.kmh + ' 公里（' + hm(NC.radar_ms) + ' 雷達）' :
+      mv ? '雨區幾乎沒有移動（' + hm(NC.radar_ms) + ' 雷達）' : '附近雨區太少，量不出移動方向（' + hm(NC.radar_ms) + ' 雷達）';
+  }
+
+  async function loadNowcast() {
+    try {
+      const r = await fetch('nowcast.json', { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      NC = await r.json();
+    } catch (e) { NC = null; }
+    render();
+  }
+
+  async function loadForecast() {
+    const g = ++gen, a = cur;
+    const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + a.lat.toFixed(3) + '&longitude=' + a.lon.toFixed(3) +
+      '&hourly=precipitation,precipitation_probability&current=temperature_2m,precipitation&forecast_days=2&timezone=Asia%2FTaipei&timeformat=unixtime';
+    try {
+      const r = await fetch(u, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      if (g !== gen) return;
+      const H = d.hourly, now = Date.now();
+      const slots = H.time.map((t, i) => ({ end: t * 1000, start: t * 1000 - HOUR, mm: H.precipitation[i] ?? 0, p: H.precipitation_probability[i] }));
+      MODEL = { id: a.id, w1: windowOf(slots, now, now + HOUR), w2: windowOf(slots, now + HOUR, now + 2 * HOUR) };
+      render();
+      const c = d.current || {};
+      $('now').textContent = a.full + ' · 現在 ' + hm(now) + (c.temperature_2m != null ? ' · ' + c.temperature_2m.toFixed(1) + '°C' : '');
+      $('hours').innerHTML = slots.filter(s => s.end > now).slice(0, 8).map(s => {
+        const p = Math.round(s.p ?? 0), k = verdict(p, s.mm)[0];
+        return '<div class="h"><span class="hp">' + p + '%</span><span class="bar"><i class="' + k + '" style="height:' + Math.max(p, 2) + '%"></i></span>' +
+          '<span class="hh">' + tw(s.start).getUTCHours() + '時</span><span class="hm">' + (s.mm >= 0.05 ? s.mm.toFixed(1) : '–') + '</span></div>';
+      }).join('');
+      $('upd').textContent = '更新於 ' + hm(now) + '，每 5 分鐘自動更新';
+      $('upd').className = '';
+    } catch (e) {
+      if (g !== gen) return;
+      $('upd').textContent = '預報暫時抓不到（' + esc(e.message || e) + '），請稍後按「重新整理」';
+      $('upd').className = 'err';
+    }
+  }
+
+  const loadImg = url => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(url); i.onerror = rej; i.src = url; });
+  let frames = [], idx = 0, timer = null, playing = !reduce;
+
+  function show(i) {
+    if (!frames.length) return;
+    idx = (i + frames.length) % frames.length;
+    $('frame').src = frames[idx].url;
+    $('scrub').value = idx;
+    $('stamp').textContent = '雷達 ' + hm(frames[idx].t) + (idx === frames.length - 1 ? '（最新）' : '');
+  }
+  function tick() { show(idx + 1); clearTimeout(timer); if (playing) timer = setTimeout(tick, idx === frames.length - 1 ? 1600 : 650); }
+  function setPlay(on) { playing = on; $('play').textContent = on ? '暫停' : '播放'; clearTimeout(timer); if (on) timer = setTimeout(tick, 650); }
+
+  async function loadRadar() {
+    let latest = null;
+    for (let t = Math.floor((Date.now() - 6 * 60e3) / STEP) * STEP, k = 0; k < 6; k++, t -= STEP) {
+      try { await loadImg(frameUrl(t)); latest = t; break; } catch (e) { }
+    }
+    if (latest == null) { $('stamp').textContent = '雷達圖暫時抓不到'; return; }
+    if (frames.length && frames[frames.length - 1].t === latest) return;
+    const ts = []; for (let t = latest - 6 * STEP; t <= latest; t += STEP) ts.push(t);
+    const got = await Promise.allSettled(ts.map(t => loadImg(frameUrl(t))));
+    frames = ts.map((t, i) => ({ t, url: frameUrl(t), ok: got[i].status === 'fulfilled' })).filter(f => f.ok);
+    $('scrub').max = frames.length - 1;
+    show(frames.length - 1);
+    setPlay(playing);
+  }
+
+  function applyArea(a, fetchNow) {
+    cur = a;
+    $('area').value = a.id;
+    $('title').textContent = a.name + '會不會下雨';
+    const x = 667 + (a.lon - 122) * 166.7, y = 250 - (a.lat - 25) * 166.7;
+    $('mk').style.display = x > 0 && x < 1000 && y > 0 && y < 1000 ? '' : 'none';
+    $('mk').setAttribute('transform', 'translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ')');
+    const map = document.querySelector('.map');
+    map.style.setProperty('--l', (-Math.min(640, Math.max(0, x - 180)) / 3.6).toFixed(2) + '%');
+    map.style.setProperty('--t', (-Math.min(640, Math.max(0, y - 180)) / 3.6).toFixed(2) + '%');
+    $('town').hidden = !a.tid;
+    if (a.tid) { $('town').href = 'https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=' + a.tid; $('town').textContent = '氣象署' + a.name + '鄉鎮預報'; }
+    try { if (a.id !== 'here') localStorage.setItem('area', a.id); } catch (e) { }
+    render();
+    if (fetchNow) loadForecast();
+  }
+  function locate() {
+    if (!navigator.geolocation) { $('area').value = cur.id; return; }
+    $('now').textContent = '定位中…';
+    navigator.geolocation.getCurrentPosition(p => {
+      history.replaceState(null, '', location.pathname + location.search);
+      applyArea({ id: 'here', name: '你的位置', full: '你的位置', lat: p.coords.latitude, lon: p.coords.longitude, tid: 0 }, true);
+    }, () => { $('now').textContent = '無法取得位置，請允許網頁使用定位'; $('area').value = cur.id; }, { timeout: 10000, maximumAge: 300000 });
+  }
+
+  $('area').addEventListener('change', e => {
+    const v = e.target.value;
+    if (v === 'here') locate();
+    else if (location.hash.slice(1) === v) applyArea(BY[v], true);
+    else location.hash = v;
+  });
+  window.addEventListener('hashchange', () => { const a = BY[location.hash.slice(1)]; if (a && a !== cur) applyArea(a, true); });
+  $('play').addEventListener('click', () => setPlay(!playing));
+  $('scrub').addEventListener('input', e => { setPlay(false); show(+e.target.value); });
+  $('view').addEventListener('click', () => { const w = $('radar').classList.toggle('whole'); $('view').textContent = w ? '看附近' : '看全台'; });
+
+  let last = 0;
+  function refresh() { last = Date.now(); loadNowcast(); loadForecast(); loadRadar(); }
+  $('reload').addEventListener('click', refresh);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > 60e3) refresh(); });
+  setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 5 * 60e3);
+
+  let start = BY[location.hash.slice(1)];
+  if (!start) { try { start = BY[localStorage.getItem('area')]; } catch (e) { } }
+  applyArea(start || BY.daan, false);
+  refresh();
+}
+</script>
+</body>
+</html>
